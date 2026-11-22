@@ -1,0 +1,29 @@
+name: integration
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  order-flow:
+    name: order -> inventory -> postgres
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: start stack
+        run: docker compose up -d --build
+
+      - name: run flow
+        run: ./scripts/integration-test.sh
+
+      - name: service logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+      - name: stop stack
+        if: always()
+        run: docker compose down -v

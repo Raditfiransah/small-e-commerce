@@ -1,0 +1,19 @@
+# secrets and local config
+.env
+.env.*
+!.env.example
+
+# build output
+bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# tooling output
+*.sarif
+
+# editors and OS
+.idea/
+.vscode/
+.DS_Store

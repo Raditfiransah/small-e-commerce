@@ -1,0 +1,112 @@
+package handler
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Raditfiransah/orderflow/order-service/internal/client"
+	"github.com/Raditfiransah/orderflow/order-service/internal/model"
+	"github.com/Raditfiransah/orderflow/order-service/internal/service"
+)
+
+type OrderHandler struct {
+	service *service.OrderService
+}
+
+func NewOrderHandler(service *service.OrderService) *OrderHandler {
+	return &OrderHandler{service: service}
+}
+
+func (h *OrderHandler) CreateOrder(c *gin.Context) {
+	var req model.CreateOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	order, err := h.service.CreateOrder(c.Request.Context(), req)
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusCreated, order)
+}
+
+func (h *OrderHandler) GetAllOrders(c *gin.Context) {
+	limit, offset := pagination(c)
+
+	orders, err := h.service.GetAllOrders(c.Request.Context(), limit, offset)
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, orders)
+}
+
+func (h *OrderHandler) GetOrderByID(c *gin.Context) {
+	order, err := h.service.GetOrderByID(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, order)
+}
+
+func (h *OrderHandler) GetOrderStatus(c *gin.Context) {
+	id := c.Param("id")
+
+	status, err := h.service.GetOrderStatus(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"order_id": id, "status": status})
+}
+
+func (h *OrderHandler) Health(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+const (
+	defaultLimit = 50
+	maxLimit     = 200
+)
+
+// pagination reads ?limit=&offset=, clamping the page size so a list cannot ask for the whole table.
+func pagination(c *gin.Context) (limit, offset int) {
+	limit, offset = defaultLimit, 0
+	if v, err := strconv.Atoi(c.Query("limit")); err == nil && v > 0 {
+		limit = min(v, maxLimit)
+	}
+	if v, err := strconv.Atoi(c.Query("offset")); err == nil && v > 0 {
+		offset = v
+	}
+
+	return limit, offset
+}
+
+func errorStatus(err error) int {
+	var pgErr *pgconn.PgError
+
+	switch {
+	case errors.Is(err, service.ErrInvalidInput):
+		return http.StatusBadRequest
+	case errors.Is(err, service.ErrOrderNotFound), errors.Is(err, pgx.ErrNoRows):
+		return http.StatusNotFound
+	case errors.Is(err, client.ErrProductNotFound):
+		return http.StatusNotFound
+	case errors.As(err, &pgErr) && pgErr.Code == "22P02":
+		return http.StatusBadRequest
+	default:
+		return http.StatusBadRequest
+	}
+}
