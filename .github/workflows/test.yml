@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [contracts, order-service, inventory-service, notification-service]
+        module: [contracts, services/order-service, services/inventory-service, services/notification-service]
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [contracts, order-service, inventory-service, notification-service]
+        module: [contracts, services/order-service, services/inventory-service, services/notification-service]
     defaults:
       run:
         working-directory: ${{ matrix.module }}

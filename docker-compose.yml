@@ -1,4 +1,23 @@
 services:
+  api-gateway:
+    image: traefik:v3.7
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --api.dashboard=false
+      - --ping=true
+    ports:
+      - "8080:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.gateway-health.rule=Path(`/ping`)
+      - traefik.http.routers.gateway-health.entrypoints=web
+      - traefik.http.routers.gateway-health.service=ping@internal
+    restart: unless-stopped
+
   postgres:
     image: postgres:17-alpine
     environment:
@@ -9,7 +28,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d:ro
+      - ./infrastructure/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orderflow} -d postgres"]
       interval: 5s
@@ -30,14 +49,18 @@ services:
   order-service:
     build:
       context: .
-      dockerfile: order-service/Dockerfile
+      dockerfile: services/order-service/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/order_db?sslmode=disable
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       INVENTORY_URL: http://inventory-service:8002
       PORT: "8001"
-    ports:
-      - "8001:8001"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.order.rule=PathPrefix(`/api/v1/orders`)
+      - traefik.http.routers.order.entrypoints=web
+      - traefik.http.services.order.loadbalancer.server.port=8001
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,13 +73,17 @@ services:
   inventory-service:
     build:
       context: .
-      dockerfile: inventory-service/Dockerfile
+      dockerfile: services/inventory-service/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/inventory_db?sslmode=disable
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       PORT: "8002"
-    ports:
-      - "8002:8002"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.inventory.rule=PathPrefix(`/api/v1/products`)
+      - traefik.http.routers.inventory.entrypoints=web
+      - traefik.http.services.inventory.loadbalancer.server.port=8002
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,18 +94,118 @@ services:
   notification-service:
     build:
       context: .
-      dockerfile: notification-service/Dockerfile
+      dockerfile: services/notification-service/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/notification_db?sslmode=disable
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       PORT: "8003"
-    ports:
-      - "8003:8003"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.notification.rule=PathPrefix(`/api/v1/notifications`)
+      - traefik.http.routers.notification.entrypoints=web
+      - traefik.http.services.notification.loadbalancer.server.port=8003
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    restart: unless-stopped
+
+  catalog-service:
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/catalog_db?sslmode=disable
+      PORT: "8004"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.catalog.rule=PathPrefix(`/api/v1/catalog`)
+      - traefik.http.routers.catalog.entrypoints=web
+      - traefik.http.services.catalog.loadbalancer.server.port=8004
+      - traefik.http.middlewares.catalog-path.replacepathregex.regex=^/api/v1/catalog(.*)
+      - traefik.http.middlewares.catalog-path.replacepathregex.replacement=/api/v1$1
+      - traefik.http.routers.catalog.middlewares=catalog-path
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  cart-service:
+    build:
+      context: .
+      dockerfile: services/cart-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/cart_db?sslmode=disable
+      PORT: "8005"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.cart.rule=PathPrefix(`/api/v1/carts`)
+      - traefik.http.routers.cart.entrypoints=web
+      - traefik.http.services.cart.loadbalancer.server.port=8005
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/payment_db?sslmode=disable
+      PORT: "8006"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.payment.rule=PathPrefix(`/api/v1/payments`)
+      - traefik.http.routers.payment.entrypoints=web
+      - traefik.http.services.payment.loadbalancer.server.port=8006
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  user-service:
+    build:
+      context: .
+      dockerfile: services/user-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/user_db?sslmode=disable
+      PORT: "8007"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.user.rule=PathPrefix(`/api/v1/users`)
+      - traefik.http.routers.user.entrypoints=web
+      - traefik.http.services.user.loadbalancer.server.port=8007
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/auth_db?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      USER_SERVICE_URL: http://user-service:8007
+      PORT: "8008"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.auth.rule=PathPrefix(`/api/v1/auth`)
+      - traefik.http.routers.auth.entrypoints=web
+      - traefik.http.services.auth.loadbalancer.server.port=8008
+    depends_on:
+      postgres:
+        condition: service_healthy
+      user-service:
+        condition: service_started
     restart: unless-stopped
 
 volumes:

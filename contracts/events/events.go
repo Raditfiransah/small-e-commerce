@@ -40,6 +40,7 @@ func New(eventType string, payload any) (Envelope, error) {
 
 type OrderItem struct {
 	ProductID string `json:"product_id"`
+	VariantID string `json:"variant_id,omitempty"`
 	Quantity  int    `json:"quantity"`
 }
 
