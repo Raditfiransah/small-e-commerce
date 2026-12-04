@@ -7,6 +7,7 @@ import (
 	"github.com/Raditfiransah/orderflow/auth-service/internal/handler"
 	"github.com/Raditfiransah/orderflow/auth-service/internal/repository"
 	"github.com/Raditfiransah/orderflow/auth-service/internal/service"
+	"github.com/Raditfiransah/orderflow/contracts/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"log"
@@ -33,6 +34,7 @@ func main() {
 	defer db.Close()
 	h := handler.NewAuthHandler(service.NewAuthService(repository.NewAuthRepository(db), client.NewUserClient(users), secret))
 	router := gin.Default()
+	router.Use(middleware.CORS())
 	router.POST("/api/v1/auth/register", h.Register)
 	router.POST("/api/v1/auth/login", h.Login)
 	router.POST("/api/v1/auth/refresh", h.Refresh)

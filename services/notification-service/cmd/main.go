@@ -55,6 +55,7 @@ func main() {
 	go consumer.Run(ctx)
 
 	router := gin.Default()
+	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
 
 	admin := middleware.RequireRole("ADMIN", "SUPER_ADMIN")

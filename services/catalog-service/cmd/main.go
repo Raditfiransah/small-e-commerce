@@ -31,6 +31,7 @@ func main() {
 	defer db.Close()
 	h := handler.NewCatalogHandler(service.NewCatalogService(repository.NewProductRepository(db)))
 	router := gin.Default()
+	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
 	admin := middleware.RequireRole("ADMIN", "SUPER_ADMIN")
 	protected.POST("/products", admin, h.Create)

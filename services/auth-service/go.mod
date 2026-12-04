@@ -2,12 +2,15 @@ module github.com/Raditfiransah/orderflow/auth-service
 
 go 1.27.1
 
-require (
+	require (
+	github.com/Raditfiransah/orderflow/contracts v0.0.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/jackc/pgx/v5 v5.13.0
 	golang.org/x/crypto v0.48.0
 )
+
+replace github.com/Raditfiransah/orderflow/contracts => ../../contracts
 
 require (
 	github.com/bytedance/gopkg v0.1.3 // indirect

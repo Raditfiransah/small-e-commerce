@@ -31,6 +31,7 @@ func main() {
 	defer db.Close()
 	h := handler.NewUserHandler(service.NewUserService(repository.NewUserRepository(db)))
 	router := gin.Default()
+	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
 	router.POST("/api/v1/users/register", h.Register)
 	router.POST("/internal/users", h.CreatePrivileged)

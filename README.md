@@ -93,3 +93,19 @@ to the catalog service's `/api/v1/products` endpoint.
 `DATABASE_URL` and `RABBITMQ_URL` are required by every service; `PORT` defaults to 8001/8002/8003.
 Order Service also needs `INVENTORY_URL` (default `http://localhost:8002`); it reads the product price
 from Inventory, so `unit_price` is never taken from the client.
+
+## Storefront
+
+The SvelteKit storefront lives in `frontend/` and talks to the gateway directly. Start the backend first,
+then run:
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+Set `VITE_API_URL` when the gateway is not at `http://localhost:8080/api/v1`. The storefront uses real
+catalog, auth, cart, order, payment, inventory, and role-gated notification APIs; empty service responses
+are rendered as empty states.

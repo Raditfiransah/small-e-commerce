@@ -34,6 +34,7 @@ func main() {
 
 	h := handler.NewPaymentHandler(service.NewPaymentService(repository.NewPaymentRepository(db)))
 	router := gin.Default()
+	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
 	protected.POST("/payments", h.Create)
 	protected.GET("/payments/:id", h.Get)

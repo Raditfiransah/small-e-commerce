@@ -34,6 +34,7 @@ func main() {
 
 	h := handler.NewCartHandler(service.NewCartService(repository.NewCartRepository(db)))
 	router := gin.Default()
+	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
 	owner := middleware.RequireOwner("customer_id")
 	protected.GET("/carts/:customer_id", owner, h.Get)
