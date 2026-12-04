@@ -22,6 +22,10 @@ func main() {
 	if url == "" {
 		log.Fatal("DATABASE_URL is required")
 	}
+	internalToken := os.Getenv("AUTH_USER_INTERNAL_TOKEN")
+	if len(internalToken) < 32 {
+		log.Fatal("AUTH_USER_INTERNAL_TOKEN (at least 32 characters) is required")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	db, err := pgxpool.New(ctx, url)
@@ -33,10 +37,11 @@ func main() {
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
+	internal := router.Group("/internal", middleware.InternalToken(internalToken))
 	router.POST("/api/v1/users/register", h.Register)
-	router.POST("/internal/users", h.CreatePrivileged)
-	router.GET("/internal/users/by-email/:email", h.Credentials)
-	router.GET("/internal/users/:id/credentials", h.CredentialsByID)
+	internal.POST("/users", h.CreatePrivileged)
+	internal.GET("/users/by-email/:email", h.Credentials)
+	internal.GET("/users/:id/credentials", h.CredentialsByID)
 	protected.GET("/users/:id", middleware.RequireOwner("id"), h.Get)
 	router.GET("/health", h.Health)
 	port := os.Getenv("PORT")

@@ -10,5 +10,6 @@ type Cart struct {
 
 type CartItem struct {
 	ProductID string `json:"product_id"`
+	VariantID string `json:"variant_id,omitempty"`
 	Quantity  int    `json:"quantity"`
 }

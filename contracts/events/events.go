@@ -12,6 +12,11 @@ const (
 	InventoryReserved  = "inventory.reserved"
 	InventoryRejected  = "inventory.rejected"
 	OrderStatusUpdated = "order.status_updated"
+	PaymentVerified    = "payment.verified"
+	PaymentRefunded    = "payment.refunded"
+	PaymentFailed      = "payment.failed"
+	OrderStockRelease  = "order.stock_release"
+	OrderRefunded      = "order.refunded"
 )
 
 const Exchange = "orderflow.events"
@@ -58,4 +63,25 @@ type InventoryResultPayload struct {
 type OrderStatusUpdatedPayload struct {
 	OrderID string `json:"order_id"`
 	Status  string `json:"status"`
+}
+
+type PaymentResultPayload struct {
+	PaymentID    string  `json:"payment_id"`
+	OrderID      string  `json:"order_id"`
+	CustomerID   string  `json:"customer_id"`
+	Amount       float64 `json:"amount"`
+	Currency     string  `json:"currency"`
+	RestockItems bool    `json:"restock_items,omitempty"`
+	Reason       string  `json:"reason,omitempty"`
+}
+
+type OrderStockReleasePayload struct {
+	OrderID string      `json:"order_id"`
+	Reason  string      `json:"reason"`
+	Items   []OrderItem `json:"items"`
+}
+
+type OrderRefundedPayload struct {
+	OrderID string      `json:"order_id"`
+	Items   []OrderItem `json:"items"`
 }

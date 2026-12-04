@@ -35,6 +35,7 @@ func main() {
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
 	admin := middleware.RequireRole("ADMIN", "SUPER_ADMIN")
 	protected.POST("/products", admin, h.Create)
+	protected.PUT("/products/:id", admin, h.Update)
 	protected.GET("/products", h.GetAll)
 	protected.GET("/products/:id", h.GetByID)
 	router.GET("/health", h.Health)

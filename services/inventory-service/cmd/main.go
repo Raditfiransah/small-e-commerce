@@ -32,6 +32,10 @@ func main() {
 	if rabbitURL == "" {
 		log.Fatal("RABBITMQ_URL is required")
 	}
+	internalToken := os.Getenv("ORDER_INVENTORY_INTERNAL_TOKEN")
+	if len(internalToken) < 32 {
+		log.Fatal("ORDER_INVENTORY_INTERNAL_TOKEN (at least 32 characters) is required")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -60,18 +64,33 @@ func main() {
 	)
 	go consumer.Run(ctx)
 
+	releaseConsumer := bus.NewConsumer(
+		rabbitURL,
+		"inventory.order-stock-release",
+		[]string{events.OrderStockRelease},
+		messaging.OrderStockReleaseHandler(svc),
+	)
+	go releaseConsumer.Run(ctx)
+
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
 
 	admin := middleware.RequireRole("ADMIN", "SUPER_ADMIN")
 	protected.POST("/products", admin, h.Create)
+	protected.POST("/products/sync", admin, h.Sync)
 	protected.GET("/products", h.GetAll)
 	protected.GET("/products/:id", h.GetByID)
 	protected.POST("/products/:id/variants", admin, h.CreateVariant)
 	protected.GET("/variants/:variant_id", h.GetVariant)
 	protected.PATCH("/products/:id/stock", admin, h.UpdateStock)
+	protected.POST("/products/:id/allocate-stock", admin, h.AllocateStock)
 	protected.PATCH("/variants/:variant_id/stock", admin, h.UpdateVariantStock)
+
+	internal := router.Group("/internal", middleware.InternalToken(internalToken))
+	internal.GET("/products/:id/price", h.GetPrice)
+	internal.GET("/items/price", h.GetItemPrice)
+
 	router.GET("/health", h.Health)
 
 	port := os.Getenv("PORT")

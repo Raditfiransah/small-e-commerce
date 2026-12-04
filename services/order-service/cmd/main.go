@@ -38,6 +38,14 @@ func main() {
 	if inventoryURL == "" {
 		inventoryURL = "http://localhost:8002"
 	}
+	inventoryToken := os.Getenv("ORDER_INVENTORY_INTERNAL_TOKEN")
+	if len(inventoryToken) < 32 {
+		log.Fatal("ORDER_INVENTORY_INTERNAL_TOKEN (at least 32 characters) is required")
+	}
+	paymentToken := os.Getenv("PAYMENT_ORDER_INTERNAL_TOKEN")
+	if len(paymentToken) < 32 {
+		log.Fatal("PAYMENT_ORDER_INTERNAL_TOKEN (at least 32 characters) is required")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -55,7 +63,7 @@ func main() {
 	defer publisher.Close()
 
 	repo := repository.NewOrderRepository(db)
-	svc := service.NewOrderService(repo, publisher, client.NewInventory(inventoryURL))
+	svc := service.NewOrderService(repo, publisher, client.NewInventory(inventoryURL, inventoryToken))
 	h := handler.NewOrderHandler(svc)
 
 	consumer := bus.NewConsumer(
@@ -66,6 +74,16 @@ func main() {
 	)
 	go consumer.Run(ctx)
 
+	paymentConsumer := bus.NewConsumer(
+		rabbitURL,
+		"order.payment-result",
+		[]string{events.PaymentVerified, events.PaymentRefunded, events.PaymentFailed},
+		messaging.PaymentResultHandler(svc),
+	)
+	go paymentConsumer.Run(ctx)
+
+	go expireLoop(ctx, svc)
+
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	protected := router.Group("/api/v1", middleware.Auth(os.Getenv("JWT_SECRET")))
@@ -74,6 +92,13 @@ func main() {
 	protected.GET("/orders", h.GetAllOrders)
 	protected.GET("/orders/:id", h.GetOrderByID)
 	protected.GET("/orders/:id/status", h.GetOrderStatus)
+	protected.POST("/orders/:id/refund-request", h.RequestRefund)
+	protected.POST("/orders/:id/cancel", h.CancelOrder)
+	protected.POST("/orders/:id/return-received", middleware.RequireRole("ADMIN", "SUPER_ADMIN"), h.MarkReturnReceived)
+
+	internal := router.Group("/internal", middleware.InternalToken(paymentToken))
+	internal.GET("/orders/:id/payment-context", h.GetPaymentContext)
+
 	router.GET("/health", h.Health)
 
 	port := os.Getenv("PORT")
@@ -82,6 +107,24 @@ func main() {
 	}
 
 	serve(router, port, ctx)
+}
+
+// expireLoop closes unpaid orders past their TTL. Each tick is independent so a transient database error
+// does not stop the loop.
+func expireLoop(ctx context.Context, svc *service.OrderService) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := svc.ExpireOrders(ctx); err != nil {
+				log.Printf("expire orders: %v", err)
+			}
+		}
+	}
 }
 
 // serve runs the HTTP server until ctx is cancelled, then drains in-flight requests so a restart does

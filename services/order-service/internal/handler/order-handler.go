@@ -112,6 +112,57 @@ func (h *OrderHandler) GetOrderStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"order_id": id, "status": status})
 }
 
+func (h *OrderHandler) RequestRefund(c *gin.Context) {
+	var req model.RefundRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		return
+	}
+	order, err := h.service.RequestRefund(c.Request.Context(), c.Param("id"), userID, req.Reason)
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, order)
+}
+
+func (h *OrderHandler) CancelOrder(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		return
+	}
+	order, err := h.service.CancelOrder(c.Request.Context(), c.Param("id"), userID, middleware.IsAdmin(c))
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, order)
+}
+
+func (h *OrderHandler) MarkReturnReceived(c *gin.Context) {
+	order, err := h.service.MarkReturnReceived(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, order)
+}
+
+func (h *OrderHandler) GetPaymentContext(c *gin.Context) {
+	context, err := h.service.GetPaymentContext(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, context)
+}
+
 func (h *OrderHandler) Health(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
@@ -138,7 +189,11 @@ func errorStatus(err error) int {
 	var pgErr *pgconn.PgError
 
 	switch {
-	case errors.Is(err, service.ErrInvalidInput):
+	case errors.Is(err, service.ErrForbidden):
+		return http.StatusForbidden
+	case errors.Is(err, service.ErrInvalidState), errors.Is(err, service.ErrPaymentMismatch):
+		return http.StatusConflict
+	case errors.Is(err, service.ErrInvalidInput), errors.Is(err, client.ErrVariantRequired):
 		return http.StatusBadRequest
 	case errors.Is(err, service.ErrOrderNotFound), errors.Is(err, pgx.ErrNoRows):
 		return http.StatusNotFound

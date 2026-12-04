@@ -31,7 +31,7 @@ func (s *CartService) SetItem(ctx context.Context, customerID string, item model
 	if item.Quantity < 0 {
 		return model.Cart{}, fmt.Errorf("%w: quantity cannot be negative", ErrInvalidInput)
 	}
-	return s.repo.SetItem(ctx, customerID, item.ProductID, item.Quantity)
+	return s.repo.SetItem(ctx, customerID, item.ProductID, item.VariantID, item.Quantity)
 }
 
 func (s *CartService) Clear(ctx context.Context, customerID string) error {

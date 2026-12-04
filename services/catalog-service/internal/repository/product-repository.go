@@ -42,6 +42,74 @@ func (r *ProductRepository) Create(ctx context.Context, product model.Product) (
 	return product, nil
 }
 
+// Update serialises concurrent edits of the same product with a row lock. Variants are matched by id
+// when the client sends one (stable across SKU renames), otherwise by SKU for older clients. Variants
+// missing from the payload are archived, never deleted, so historical orders keep their rows.
+func (r *ProductRepository) Update(ctx context.Context, product model.Product) (model.Product, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return model.Product{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	var lockedID string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM products WHERE id = $1 FOR UPDATE`, product.ID).Scan(&lockedID); err != nil {
+		return model.Product{}, err
+	}
+
+	err = tx.QueryRow(ctx,
+		`UPDATE products SET name=$2, description=$3, material=$4, brand=$5, categories=$6, collections=$7, tags=$8, images=$9, price=$10
+		 WHERE id=$1 RETURNING `+productColumns,
+		product.ID, product.Name, product.Description, product.Material, product.Brand, product.Categories, product.Collections, product.Tags, product.Images, product.Price,
+	).Scan(&product.ID, &product.Name, &product.Description, &product.Material, &product.Brand, &product.Categories, &product.Collections, &product.Tags, &product.Images, &product.Price, &product.CreatedAt)
+	if err != nil {
+		return model.Product{}, err
+	}
+
+	keep := make([]string, 0, len(product.Variants))
+	for i := range product.Variants {
+		variant := &product.Variants[i]
+
+		if variant.ID != "" {
+			tag, err := tx.Exec(ctx,
+				`UPDATE product_variants SET sku=$3, size=$4, color=$5, price=$6, images=$7, archived_at=NULL
+				 WHERE id=$1 AND product_id=$2`,
+				variant.ID, product.ID, variant.SKU, variant.Size, variant.Color, variant.Price, variant.Images)
+			if err != nil {
+				return model.Product{}, err
+			}
+			if tag.RowsAffected() > 0 {
+				keep = append(keep, variant.ID)
+				continue
+			}
+		}
+
+		err = tx.QueryRow(ctx,
+			`INSERT INTO product_variants (product_id, sku, size, color, price, images)
+			 VALUES ($1,$2,$3,$4,$5,$6)
+			 ON CONFLICT (sku) DO UPDATE SET size=EXCLUDED.size, color=EXCLUDED.color, price=EXCLUDED.price, images=EXCLUDED.images, archived_at=NULL
+			 RETURNING id::text, sku, size, color, price::float8, images, created_at`,
+			product.ID, variant.SKU, variant.Size, variant.Color, variant.Price, variant.Images,
+		).Scan(&variant.ID, &variant.SKU, &variant.Size, &variant.Color, &variant.Price, &variant.Images, &variant.CreatedAt)
+		if err != nil {
+			return model.Product{}, err
+		}
+		keep = append(keep, variant.ID)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE product_variants SET archived_at = now()
+		 WHERE product_id = $1 AND archived_at IS NULL AND NOT (id::text = ANY($2::text[]))`,
+		product.ID, keep); err != nil {
+		return model.Product{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return model.Product{}, err
+	}
+	return product, nil
+}
+
 func (r *ProductRepository) GetAll(ctx context.Context, limit, offset int) ([]model.Product, error) {
 	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM products ORDER BY created_at DESC LIMIT $1 OFFSET $2`, limit, offset)
 	if err != nil {
@@ -73,7 +141,7 @@ func (r *ProductRepository) GetByID(ctx context.Context, id string) (model.Produ
 }
 
 func (r *ProductRepository) getVariants(ctx context.Context, productID string) ([]model.Variant, error) {
-	rows, err := r.db.Query(ctx, `SELECT id::text, sku, size, color, price::float8, images, created_at FROM product_variants WHERE product_id = $1 ORDER BY sku`, productID)
+	rows, err := r.db.Query(ctx, `SELECT id::text, sku, size, color, price::float8, images, created_at FROM product_variants WHERE product_id = $1 AND archived_at IS NULL ORDER BY sku`, productID)
 	if err != nil {
 		return nil, err
 	}

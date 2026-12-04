@@ -22,10 +22,10 @@ func OrderCreatedHandler(svc *service.InventoryService, publisher *bus.Publisher
 
 		items := make([]model.ReserveItem, 0, len(payload.Items))
 		for _, item := range payload.Items {
-			items = append(items, model.ReserveItem{ProductID: item.ProductID, Quantity: item.Quantity})
+			items = append(items, model.ReserveItem{ProductID: item.ProductID, VariantID: item.VariantID, Quantity: item.Quantity})
 		}
 
-		eventType, duplicate, err := svc.ReserveOrderItems(ctx, envelope.EventID, items)
+		eventType, duplicate, err := svc.ReserveOrderItems(ctx, envelope.EventID, payload.OrderID, items)
 		if err != nil {
 			return err
 		}

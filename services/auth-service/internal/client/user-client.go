@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/Raditfiransah/orderflow/auth-service/internal/model"
 	"github.com/Raditfiransah/orderflow/auth-service/internal/service"
+	"github.com/Raditfiransah/orderflow/contracts/middleware"
 	"net/http"
 	"net/url"
 	"time"
@@ -14,11 +15,12 @@ import (
 
 type UserClient struct {
 	baseURL string
+	token   string
 	client  *http.Client
 }
 
-func NewUserClient(baseURL string) *UserClient {
-	return &UserClient{baseURL: baseURL, client: &http.Client{Timeout: 5 * time.Second}}
+func NewUserClient(baseURL, token string) *UserClient {
+	return &UserClient{baseURL: baseURL, token: token, client: &http.Client{Timeout: 5 * time.Second}}
 }
 func (c *UserClient) Register(ctx context.Context, req model.RegisterRequest) (service.UserProfile, error) {
 	body, err := json.Marshal(req)
@@ -30,6 +32,7 @@ func (c *UserClient) Register(ctx context.Context, req model.RegisterRequest) (s
 		return service.UserProfile{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set(middleware.InternalTokenHeader, c.token)
 	resp, err := c.client.Do(httpReq)
 	if err != nil {
 		return service.UserProfile{}, err
@@ -59,6 +62,7 @@ func (c *UserClient) get(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return err
 	}
+	req.Header.Set(middleware.InternalTokenHeader, c.token)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return err

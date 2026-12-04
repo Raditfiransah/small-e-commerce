@@ -56,6 +56,8 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/order_db?sslmode=disable
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
       INVENTORY_URL: http://inventory-service:8002
+      ORDER_INVENTORY_INTERNAL_TOKEN: ${ORDER_INVENTORY_INTERNAL_TOKEN:?ORDER_INVENTORY_INTERNAL_TOKEN must be set}
+      PAYMENT_ORDER_INTERNAL_TOKEN: ${PAYMENT_ORDER_INTERNAL_TOKEN:?PAYMENT_ORDER_INTERNAL_TOKEN must be set}
       PORT: "8001"
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     labels:
@@ -79,13 +81,19 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/inventory_db?sslmode=disable
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      ORDER_INVENTORY_INTERNAL_TOKEN: ${ORDER_INVENTORY_INTERNAL_TOKEN:?ORDER_INVENTORY_INTERNAL_TOKEN must be set}
       PORT: "8002"
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     labels:
       - traefik.enable=true
       - traefik.http.routers.inventory.rule=PathPrefix(`/api/v1/products`)
       - traefik.http.routers.inventory.entrypoints=web
+      - traefik.http.routers.inventory.service=inventory
       - traefik.http.services.inventory.loadbalancer.server.port=8002
+      - traefik.http.routers.inventory-variants.rule=PathPrefix(`/api/v1/variants`)
+      - traefik.http.routers.inventory-variants.entrypoints=web
+      - traefik.http.routers.inventory-variants.service=inventory-variants
+      - traefik.http.services.inventory-variants.loadbalancer.server.port=8002
     depends_on:
       postgres:
         condition: service_healthy
@@ -159,6 +167,9 @@ services:
       dockerfile: services/payment-service/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/payment_db?sslmode=disable
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      ORDER_URL: http://order-service:8001
+      PAYMENT_ORDER_INTERNAL_TOKEN: ${PAYMENT_ORDER_INTERNAL_TOKEN:?PAYMENT_ORDER_INTERNAL_TOKEN must be set}
       PORT: "8006"
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     labels:
@@ -169,6 +180,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      order-service:
+        condition: service_started
     restart: unless-stopped
 
   user-service:
@@ -177,6 +192,7 @@ services:
       dockerfile: services/user-service/Dockerfile
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/user_db?sslmode=disable
+      AUTH_USER_INTERNAL_TOKEN: ${AUTH_USER_INTERNAL_TOKEN:?AUTH_USER_INTERNAL_TOKEN must be set}
       PORT: "8007"
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
     labels:
@@ -197,6 +213,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-orderflow}:${POSTGRES_PASSWORD:-orderflow}@postgres:5432/auth_db?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       USER_SERVICE_URL: http://user-service:8007
+      AUTH_USER_INTERNAL_TOKEN: ${AUTH_USER_INTERNAL_TOKEN:?AUTH_USER_INTERNAL_TOKEN must be set}
       PORT: "8008"
     labels:
       - traefik.enable=true

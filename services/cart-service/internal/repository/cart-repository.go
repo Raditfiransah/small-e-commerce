@@ -27,7 +27,7 @@ func (r *CartRepository) Get(ctx context.Context, customerID string) (model.Cart
 	}
 
 	rows, err := r.db.Query(ctx,
-		`SELECT product_id::text, quantity FROM cart_items WHERE customer_id = $1 ORDER BY product_id`, customerID)
+		`SELECT product_id::text, COALESCE(variant_id::text, ''), quantity FROM cart_items WHERE customer_id = $1 ORDER BY product_id, variant_id`, customerID)
 	if err != nil {
 		return model.Cart{}, err
 	}
@@ -35,7 +35,7 @@ func (r *CartRepository) Get(ctx context.Context, customerID string) (model.Cart
 	cart.Items = []model.CartItem{}
 	for rows.Next() {
 		var item model.CartItem
-		if err := rows.Scan(&item.ProductID, &item.Quantity); err != nil {
+		if err := rows.Scan(&item.ProductID, &item.VariantID, &item.Quantity); err != nil {
 			return model.Cart{}, err
 		}
 		cart.Items = append(cart.Items, item)
@@ -43,7 +43,7 @@ func (r *CartRepository) Get(ctx context.Context, customerID string) (model.Cart
 	return cart, rows.Err()
 }
 
-func (r *CartRepository) SetItem(ctx context.Context, customerID, productID string, quantity int) (model.Cart, error) {
+func (r *CartRepository) SetItem(ctx context.Context, customerID, productID, variantID string, quantity int) (model.Cart, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return model.Cart{}, err
@@ -54,10 +54,22 @@ func (r *CartRepository) SetItem(ctx context.Context, customerID, productID stri
 		return model.Cart{}, err
 	}
 	if quantity == 0 {
-		_, err = tx.Exec(ctx, `DELETE FROM cart_items WHERE customer_id = $1 AND product_id = $2`, customerID, productID)
+		_, err = tx.Exec(ctx,
+			`DELETE FROM cart_items WHERE customer_id = $1 AND product_id = $2 AND variant_id IS NOT DISTINCT FROM NULLIF($3, '')::uuid`,
+			customerID, productID, variantID)
 	} else {
-		_, err = tx.Exec(ctx, `INSERT INTO cart_items (customer_id, product_id, quantity) VALUES ($1, $2, $3)
-			ON CONFLICT (customer_id, product_id) DO UPDATE SET quantity = EXCLUDED.quantity`, customerID, productID, quantity)
+		tag, updateErr := tx.Exec(ctx,
+			`UPDATE cart_items SET quantity = $4
+			 WHERE customer_id = $1 AND product_id = $2 AND variant_id IS NOT DISTINCT FROM NULLIF($3, '')::uuid`,
+			customerID, productID, variantID, quantity)
+		if updateErr != nil {
+			return model.Cart{}, updateErr
+		}
+		if tag.RowsAffected() == 0 {
+			_, err = tx.Exec(ctx,
+				`INSERT INTO cart_items (customer_id, product_id, variant_id, quantity) VALUES ($1, $2, NULLIF($3, '')::uuid, $4)`,
+				customerID, productID, variantID, quantity)
+		}
 	}
 	if err != nil {
 		return model.Cart{}, err

@@ -22,8 +22,12 @@ func main() {
 	url := os.Getenv("DATABASE_URL")
 	secret := os.Getenv("JWT_SECRET")
 	users := os.Getenv("USER_SERVICE_URL")
+	internalToken := os.Getenv("AUTH_USER_INTERNAL_TOKEN")
 	if url == "" || len(secret) < 32 || users == "" {
 		log.Fatal("DATABASE_URL, USER_SERVICE_URL, and JWT_SECRET (at least 32 characters) are required")
+	}
+	if len(internalToken) < 32 {
+		log.Fatal("AUTH_USER_INTERNAL_TOKEN (at least 32 characters) is required")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -32,7 +36,7 @@ func main() {
 		log.Fatalf("connect database: %v", err)
 	}
 	defer db.Close()
-	h := handler.NewAuthHandler(service.NewAuthService(repository.NewAuthRepository(db), client.NewUserClient(users), secret))
+	h := handler.NewAuthHandler(service.NewAuthService(repository.NewAuthRepository(db), client.NewUserClient(users, internalToken), secret))
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	router.POST("/api/v1/auth/register", h.Register)

@@ -28,6 +28,21 @@ func (h *CatalogHandler) Create(c *gin.Context) {
 	}
 	c.JSON(http.StatusCreated, result)
 }
+func (h *CatalogHandler) Update(c *gin.Context) {
+	var product model.Product
+	if err := c.ShouldBindJSON(&product); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	product.ID = c.Param("id")
+	result, err := h.service.Update(c.Request.Context(), product)
+	if err != nil {
+		c.JSON(errorStatus(err), gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 func (h *CatalogHandler) GetAll(c *gin.Context) {
 	limit, offset := pagination(c)
 	products, err := h.service.GetAll(c.Request.Context(), limit, offset)
